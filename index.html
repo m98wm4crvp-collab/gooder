@@ -311,6 +311,8 @@ nav.tabs .add svg{width:30px;height:30px;color:var(--mustard)}
       <div class="two"><label>團主名字<input id="gLeader" autocomplete="off"></label><label>團主電話<input id="gPhone" inputmode="tel" autocomplete="off"></label></div>
       <label>出貨地址（寄給團主）<input id="gAddr" autocomplete="off"></label>
       <label>收單截止（選填）<input id="gDeadline" placeholder="例：12/5 晚上 10 點" autocomplete="off"></label>
+      <div class="two"><label>價格方式<select id="gMode"><option value="std">一般團</option><option value="direct">專屬團（直接團購價）</option></select></label>
+        <label>出貨門檻（顆，含）<input id="gShipMin" type="number" inputmode="numeric" min="0" placeholder="不限填 0"></label></div>
       <div class="row-actions"><button class="btn primary" style="flex:1" id="gCreate" type="button">建立並取得連結</button><button class="btn ghost" id="gCancel" type="button">取消</button></div>
     </div>
     <div class="list" id="groupList"></div>
@@ -830,7 +832,7 @@ function renderGroups(){
   const gs=[...S.groups].sort((a,b)=>(a.status==="open"?0:a.status==="closed"?1:2)-(b.status==="open"?0:b.status==="closed"?1:2)||String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
   if(!window.gooderBase){$("groupList").innerHTML=`<div class="empty">開團功能需要在 Google 試算表版本使用。</div>`;return}
   $("groupList").innerHTML=gs.length?gs.map(g=>{const es=gEntries(g),n=es.reduce((a,e)=>a+qsum(e.q),0),paid=es.filter(e=>e.paid).length;
-    const ord=S.orders.find(o=>o.groupId===g.id||o.id===g.orderId),gp=n>=(Number(S.settings.groupMin)||50);
+    const ord=S.orders.find(o=>o.groupId===g.id||o.id===g.orderId),gp=g.priceMode==="direct"||n>=(Number(S.settings.groupMin)||50);
     const money=ord?ord.subtotal:es.reduce((a,e)=>a+S.products.reduce((x,p)=>x+((e.q||{})[p.id]||0)*(gp?group(p):retail(p)),0),0);
     return `<button type="button" class="order" data-g="${g.id}"><div class="r1"><span class="nm">${esc(g.title||g.leader)}</span><span class="pill ${gPill(g)}">${gLabel(g)}</span></div>
       <div class="meta">團主 ${esc(g.leader)}${g.deadline?" · 收單至 "+esc(g.deadline):""}</div>
@@ -843,9 +845,10 @@ $("gCreate").addEventListener("click",async()=>{
   const leader=$("gLeader").value.trim();if(!leader){note("請填團主名字。",true);return}
   const now=new Date().toISOString(),ref=S.db.collection("groups").doc();
   const g={title:$("gTitle").value.trim()||leader+" 的團",leader,phone:$("gPhone").value.trim(),address:$("gAddr").value.trim(),deadline:$("gDeadline").value.trim(),
+    priceMode:$("gMode").value==="direct"?"direct":"std",shipMin:Math.max(0,Math.floor(Number($("gShipMin").value)||0)),
     status:"open",token:rtok(12),key:rtok(10),createdAt:now};
   $("gCreate").disabled=true;
-  try{await ref.set(g);note("");for(const id of ["gTitle","gLeader","gPhone","gAddr","gDeadline"])$(id).value="";$("gForm").hidden=true;toast("已開團");setTimeout(()=>openGroup(ref.id),200)}
+  try{await ref.set(g);note("");for(const id of ["gTitle","gLeader","gPhone","gAddr","gDeadline","gShipMin"])$(id).value="";$("gMode").value="std";$("gForm").hidden=true;toast("已開團");setTimeout(()=>openGroup(ref.id),200)}
   catch(err){fail(err)}finally{$("gCreate").disabled=false}
 });
 $("groupList").addEventListener("click",e=>{const b=e.target.closest("[data-g]");if(b)openGroup(b.dataset.g)});
@@ -857,6 +860,7 @@ function renderGroupSheet(){
   $("sheet").innerHTML=`<div class="grab"></div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>${esc(g.title)}</h3><span class="pill ${gPill(g)}">${gLabel(g)}</span></div>
     <div class="muted">團主 ${esc(g.leader)}${g.phone?" · "+esc(g.phone):""}${g.deadline?" · 收單至 "+esc(g.deadline):""}</div>
+    <div class="muted" style="color:var(--accent);font-weight:700">${g.priceMode==="direct"?"專屬團：直接團購價":"一般：滿 "+(Number(S.settings.groupMin)||50)+" 顆團購價"}${Number(g.shipMin)>0?"・滿 "+Number(g.shipMin)+" 顆出貨"+(open&&n<Number(g.shipMin)?`（目前 ${n} 顆，還差 ${Number(g.shipMin)-n}）`:""):""}</div>
     <h2 style="font-size:17px">傳給團主</h2>
     <p class="muted" style="margin:-4px 0 8px">團主打開後可以選「填單連結」或「LINE 接龍」收單。這個連結只看得到這一團，看不到你的訂單系統。</p>
     <textarea class="msg" id="gMsg" readonly style="min-height:80px">${esc(leaderMsg(g))}</textarea>

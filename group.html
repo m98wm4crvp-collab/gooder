@@ -161,7 +161,7 @@ function errText(e){const m=String(e&&e.message||e);
   if(m.includes("EMPTY"))return"還沒有人登記，不能結單。";if(m.includes("CANCELLED"))return"這團已取消。";return"連線失敗，請再試一次。"}
 async function copy(t){try{await navigator.clipboard.writeText(t);toast("已複製")}catch(_){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("已複製")}catch(__){toast("請長按選取後複製")}a.remove()}}
 const totalQ=()=>{const t={};let n=0;for(const e of D.entries)for(const[k,v]of Object.entries(e.q||{})){t[k]=(t[k]||0)+v;n+=v}return{t,n}};
-const isGroupPrice=n=>n>=D.groupMin;
+const isGroupPrice=n=>!!D.direct||n>=D.groupMin;
 const unit=(p,n)=>isGroupPrice(n)?p.group:p.retail;
 const amt=(q,n)=>D.products.reduce((a,p)=>a+(q[p.id]||0)*unit(p,n),0);
 const qn=q=>Object.values(q||{}).reduce((a,b)=>a+(b||0),0);
@@ -178,12 +178,13 @@ async function load(){try{D=JSON.parse(await run("pubLoad",BOOT.token,BOOT.key))
 
 function render(){
   if(D.group.status==="cancel"){$("main").innerHTML=`<h1>${esc(D.group.title)}</h1><div class="notice err" style="margin-top:16px">這團已取消，不能再下單。如有疑問，請直接找團主。</div>`;return}
-  const g=D.group,open=g.status==="open",{t,n}=totalQ(),need=Math.max(0,D.groupMin-n),pct=Math.min(100,Math.round(n/D.groupMin*100));
+  const g=D.group,open=g.status==="open",{t,n}=totalQ(),tgt=D.direct?(D.shipMin||0):D.groupMin,need=Math.max(0,tgt-n),pct=tgt?Math.min(100,Math.round(n/tgt*100)):100;
   const myIds=new Set(mine.map(m=>m.id));const myEntries=D.entries.filter(e=>myIds.has(e.id)).map(e=>({...e,name:e.name||(mine.find(m=>m.id===e.id)||{}).name||"我"}));
   const f=form,fn=qn(f.q),projected=n-(f.id?qn((D.entries.find(e=>e.id===f.id)||{}).q):0)+fn;
   let h=`<h1>${esc(g.title)}</h1><div class="sub" style="color:var(--accent);font-weight:700">${esc(D.sizeText)}｜全程冷凍宅配</div><div class="sub">團主：${esc(g.leader)}${g.deadline?`　收單至 ${esc(g.deadline)}`:""}${open?"":"　<b style='color:var(--accent)'>已結單</b>"}</div>
-  <div class="prog"><div style="display:flex;justify-content:space-between;align-items:baseline"><span>全團目前</span><span><b>${n}</b> / ${D.groupMin} 顆</span></div>
-   <div class="bar"><i style="width:${pct}%"></i></div><div style="font-size:14px">${isGroupPrice(n)?"已達標！全團每顆都用團購價":`再 ${need} 顆，全團每顆都用團購價`}</div></div>`;
+  ${D.direct&&!tgt?`<div class="prog"><div style="display:flex;justify-content:space-between;align-items:baseline"><span>全團目前</span><span><b>${n}</b> 顆</span></div><div style="font-size:14px">專屬團：每顆都是團購價</div></div>`
+  :`<div class="prog"><div style="display:flex;justify-content:space-between;align-items:baseline"><span>全團目前</span><span><b>${n}</b> / ${tgt} 顆</span></div>
+   <div class="bar"><i style="width:${pct}%"></i></div><div style="font-size:14px">${D.direct?(need?`專屬團購價・再 ${need} 顆就能出貨`:"已達出貨門檻！每顆都是團購價"):(isGroupPrice(n)?"已達標！全團每顆都用團購價":`再 ${need} 顆，全團每顆都用團購價`)}</div></div>`}`;
   if(D.isLeader)h+=leaderHTML(t,n);
   const sentE=sent&&myEntries.find(e=>e.id===sent);
   const showForm=open&&!sentE&&(f.id||adding||!myEntries.length);
@@ -197,7 +198,7 @@ function render(){
       <button class="btn primary block" type="button" data-act="sentok">好，知道了</button></div>`;
   }
   if(showForm){
-    h+=`<h2>${f.id?"修改我的訂單":"我要訂"}</h2><div class="box">${D.products.map(p=>`<div class="prod"><div class="i"><div class="n">${esc(p.name)}</div>${tg(p)?`<div class="t">${esc(tg(p))}</div>`:""}<div class="p">零售 $${p.retail}・團購 $${p.group}</div></div>
+    h+=`<h2>${f.id?"修改我的訂單":"我要訂"}</h2><div class="box">${D.products.map(p=>`<div class="prod"><div class="i"><div class="n">${esc(p.name)}</div>${tg(p)?`<div class="t">${esc(tg(p))}</div>`:""}<div class="p">${D.direct?`團購價 $${p.group}`:`零售 $${p.retail}・團購 $${p.group}`}</div></div>
       <div class="qty"><button type="button" data-q="${p.id}" data-d="-1" aria-label="${esc(p.name)}減一">−</button><output>${f.q[p.id]||0}</output><button type="button" data-q="${p.id}" data-d="1" aria-label="${esc(p.name)}加一">+</button></div></div>`).join("")}</div>
      <div style="height:10px"></div><label>你的名字（團主認得的稱呼）<input id="fname" value="${esc(f.name)}" autocomplete="off"></label>
      <div class="sum"><span>${fn} 顆・${isGroupPrice(projected)?"團購價":"目前零售價"}</span><b>${nt(D.products.reduce((a,p)=>a+(f.q[p.id]||0)*unit(p,projected),0))}</b></div>
@@ -225,7 +226,7 @@ function leaderHTML(t,n){
    <div class="sum"><span>已收 ${nt(paidAmt)}</span><span>未收 <b>${nt(all-paidAmt)}</b></span></div>
    <div style="height:8px"></div>${D.entries.some(e=>!e.paid)?`<button class="btn accent block" type="button" data-act="copyDun">複製催款訊息（還有 ${D.entries.filter(e=>!e.paid).length} 位未付）</button><div style="height:8px"></div>`:`<div class="notice" style="margin:0 0 8px;color:var(--ok);font-weight:700">全部都付款了 ✓</div>`}
    <button class="btn block" type="button" data-act="copyStmt">複製對帳單（收錢、對數量用）</button>`:`<p class="muted">還沒有人登記。</p>`);
-  if(open)h+=`<div style="height:14px"></div>${confirmAct==="close"?`<div class="notice"><b>確定結單？</b>結單後大家就不能再填或修改，訂單會送到店家。<div style="height:8px"></div><div class="row"><button class="btn accent" style="flex:1" type="button" data-act="closeyes">確定結單</button><button class="btn ghost" type="button" data-act="closeno">再等等</button></div></div>`
+  if(open)h+=`<div style="height:14px"></div>${confirmAct==="close"?`<div class="notice"><b>確定結單？</b>${D.direct&&D.shipMin&&n<D.shipMin?`<b style="color:var(--accent)">目前只有 ${n} 顆，還沒滿 ${D.shipMin} 顆出貨門檻。</b>`:""}結單後大家就不能再填或修改，訂單會送到店家。<div style="height:8px"></div><div class="row"><button class="btn accent" style="flex:1" type="button" data-act="closeyes">確定結單</button><button class="btn ghost" type="button" data-act="closeno">再等等</button></div></div>`
     :`<button class="btn accent block" type="button" data-act="close" ${D.entries.length?"":"disabled"}>結單，送出給店家</button>`}`;
   else h+=`<div class="notice" style="margin-top:12px">已結單並送到店家，店家會照這份名單出貨。</div>`;
   return h+`</div>`;
