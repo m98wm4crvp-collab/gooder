@@ -164,7 +164,7 @@ function toast(t){const e=$("toast");e.textContent=t;e.hidden=false;clearTimeout
 function errText(e){const m=String(e&&e.message||e);
   if(m.includes("CLOSED"))return"這團已經結單，如需更改請直接找團主。";if(m.includes("NO_GROUP"))return"找不到這個團購，請跟團主確認連結。";
   if(m.includes("NO_NAME"))return"請填你的名字。";if(m.includes("NO_QTY"))return"請至少選一顆。";if(m.includes("NO_PERM"))return"無法修改這筆訂單，請直接找團主。";
-  if(m.includes("EMPTY"))return"還沒有人登記，不能結單。";if(m.includes("LAST5"))return"末五碼要填 5 位數字。";if(m.includes("NO_PERM"))return"這支手機無法回報這筆，請直接找團主。";if(m.includes("CANCELLED"))return"這團已取消。";return"連線失敗，請再試一次。"}
+  if(m.includes("EMPTY"))return"還沒有人登記，不能結單。";if(m.includes("NAME_NOT_FOUND"))return"找不到這個名字，請確認跟登記時寫的一樣，或直接找團主。";if(m.includes("LAST5"))return"末五碼要填 5 位數字。";if(m.includes("NO_PERM"))return"這支手機無法回報這筆，請直接找團主。";if(m.includes("CANCELLED"))return"這團已取消。";return"連線失敗，請再試一次。"}
 async function copy(t){try{await navigator.clipboard.writeText(t);toast("已複製")}catch(_){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("已複製")}catch(__){toast("請長按選取後複製")}a.remove()}}
 const totalQ=()=>{const t={};let n=0;for(const e of D.entries)for(const[k,v]of Object.entries(e.q||{})){t[k]=(t[k]||0)+v;n+=v}return{t,n}};
 const isGroupPrice=n=>!!D.direct||n>=D.groupMin;
@@ -176,9 +176,9 @@ const buyerUrl=()=>location.origin+location.pathname+"?g="+BOOT.token;
 const lineMsg=()=>`點連結下訂單：\n${buyerUrl()}`;
 const chainTpl=()=>`接龍格式（複製後改成自己的名字和數量）：\n名字 ${D.products.map(p=>sc(p)+"0").join(" ")}\n（${D.products.map(p=>`${sc(p)}＝${p.name}`).join("、")}）`;
 const hasRep=e=>!!(e.report||e.reported),payOK=()=>D&&D.group&&("payInfo" in D.group);
-function payBox(amtTxt){const p=(D.group.payInfo||"").trim();
+function payBox(amtTxt,hint){const p=(D.group.payInfo||"").trim();
   return `<div class="pay"><div class="k">付款方式${amtTxt?`・應付 ${amtTxt}`:""}</div>${p?`<pre>${esc(p)}</pre><div style="height:8px"></div><button class="btn sm" type="button" data-act="copyPay">複製收款資訊</button>`:`<div style="margin-top:4px">請向團主 ${esc(D.group.leader)} 確認付款方式。</div>`}
-  <div class="muted" style="margin-top:8px">匯款後，請到下方「我的訂單」按「我已匯款」，填帳號末五碼，團主就知道是你。</div></div>`}
+  <div class="muted" style="margin-top:8px">${hint||"匯款後，請到下方「我的訂單」按「我已匯款」，填帳號末五碼，團主就知道是你。"}</div></div>`}
 function stTag(e){return e.paid?`<span class="st ok">已確認收款 ✓</span>`:hasRep(e)?`<span class="st rep">已回報匯款，等待團主確認</span>`:`<span class="st wait">待付款</span>`}
 function dunMsg(){const{n}=totalQ(),un=D.entries.filter(e=>!e.paid&&!hasRep(e));
   return `【${D.group.title}】付款提醒\n還有 ${un.length} 位尚未付款：\n`+un.map(e=>`・${e.name}　${qn(e.q)} 顆 ${nt(amt(e.q,n))}`).join("\n")+`\n——\n未收合計 ${nt(un.reduce((a,e)=>a+amt(e.q,n),0))}${isGroupPrice(n)?"":`\n（目前以零售價計算，全團滿 ${D.groupMin} 顆會改用團購價）`}${(D.group.payInfo||"").trim()?`\n\n收款資訊：\n${D.group.payInfo.trim()}`:""}\n\n匯款後請打開訂購連結，在「我的訂單」按「我已匯款」填末五碼。\n已經付款的請忽略，謝謝！`}
@@ -222,6 +222,10 @@ function render(){
       <div style="height:8px"></div><div class="row"><button class="btn primary" style="flex:1" type="button" data-act="repsend" data-id="${e.id}">送出回報</button><button class="btn ghost" type="button" data-act="repno">取消</button></div></div>`:""}
     ${open?`<div class="row"><button class="btn sm" type="button" data-act="edit" data-id="${e.id}">修改</button>${confirmAct==="del:"+e.id?`<button class="btn sm accent" type="button" data-act="delyes" data-id="${e.id}">確定刪除</button>`:`<button class="btn sm ghost" type="button" data-act="del" data-id="${e.id}">刪除</button>`}</div>`:""}</div>`).join("");
     if(open&&!showForm&&!sentE)h+=`<button class="btn block ghost" type="button" data-act="another">再幫一位家人／朋友登記</button>`}
+  if(!D.isLeader&&payOK()&&!myEntries.length&&D.entries.length){
+    h+=`<h2>${open?"付款與回報":"已結單，請付款"}</h2>`+payBox("","匯款後，在下方填登記時的名字和帳號末五碼，團主就知道是你。")+`<div class="box" style="margin-top:10px"><b>回報匯款</b><div class="muted" style="margin:2px 0 8px">名字請填跟登記時一樣（接龍上的名字也可以）。</div>
+      <label>登記時的名字<input id="nn" autocomplete="off"></label><div class="rep"><label>帳號末五碼<input id="n5" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="12345"></label><label>匯款時間（選填）<input id="nt" autocomplete="off" placeholder="例：12/8 晚上"></label></div>
+      <div style="height:8px"></div><button class="btn primary block" type="button" data-act="nrep">送出回報</button><div id="nmsg" class="muted" style="margin-top:6px"></div></div>`}
   if(!D.isLeader)h+=`<p class="muted" style="margin-top:16px;text-align:center">目前 ${D.entries.length} 人登記・共 ${n} 顆</p>`;
   $("main").innerHTML=h;
 }
@@ -276,6 +280,10 @@ document.addEventListener("click",async ev=>{
     if(a==="repno"){repFor=null;render();return}
     if(a==="repsend"){const d5=($("r5").value||"").replace(/\D/g,"");if(d5.length!==5){toast("請填 5 位數字");$("r5").focus();return}
       const m=mine.find(x=>x.id===id);b.disabled=true;await run("pubReport",BOOT.token,id,m?.editKey||"",d5,$("rt").value||"");repFor=null;toast("已回報，團主確認後會顯示「已確認收款」");await load();return}
+    if(a==="nrep"){const nm=($("nn").value||"").trim(),d5=($("n5").value||"").replace(/\D/g,"");
+      if(!nm){toast("請填登記時的名字");$("nn").focus();return}if(d5.length!==5){toast("末五碼要填 5 位數字");$("n5").focus();return}
+      b.disabled=true;const k=await run("pubReportName",BOOT.token,nm,d5,$("nt").value||"");b.disabled=false;
+      $("nmsg").textContent=Number(k)>0?`已回報（${nm}），團主對帳後會確認。`:`${nm} 已經確認收款了，不用再回報。`;$("nmsg").style.color="var(--ok)";$("nn").value="";$("n5").value="";$("nt").value="";toast("已回報");return}
     if(a==="payedit"){payEdit=true;render();$("payIn")?.focus();return}
     if(a==="payno"){payEdit=false;render();return}
     if(a==="paysave"){b.disabled=true;await run("pubSetPay",BOOT.token,BOOT.key,$("payIn").value);payEdit=false;toast("收款資訊已儲存");await load();return}
@@ -292,7 +300,7 @@ document.addEventListener("input",ev=>{if(ev.target.id==="fname")form.name=ev.ta
 document.addEventListener("change",async ev=>{const c=ev.target.closest("[data-paid]");if(!c)return;
   try{await run("pubPaid",BOOT.token,BOOT.key,c.dataset.paid,c.checked);const e=D.entries.find(x=>x.id===c.dataset.paid);if(e)e.paid=c.checked;render()}catch(e){c.checked=!c.checked;toast(errText(e))}});
 load();
-setInterval(()=>{if(!document.hidden&&!busy&&!repFor&&!payEdit&&!form.id&&!qn(form.q)&&!document.activeElement?.matches?.("textarea,input"))load()},20000);
+setInterval(()=>{if(!document.hidden&&!busy&&!repFor&&!payEdit&&!(document.getElementById("nn")?.value||document.getElementById("n5")?.value)&&!form.id&&!qn(form.q)&&!document.activeElement?.matches?.("textarea,input"))load()},20000);
 </script>
 </body>
 </html>

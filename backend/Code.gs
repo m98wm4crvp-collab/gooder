@@ -25,7 +25,7 @@ function doGet(e) {
 function doPost(e) {
   const FN = { setupPin: setupPin, changePin: changePin, load: load, write: write, ocrImage: ocrImage,
     pubLoad: pubLoad, pubSave: pubSave, pubDelete: pubDelete, pubPaid: pubPaid, pubImport: pubImport, pubClose: pubClose,
-    pubReport: pubReport, pubSetPay: pubSetPay,
+    pubReport: pubReport, pubReportName: pubReportName, pubSetPay: pubSetPay,
     adminCloseGroup: adminCloseGroup, adminCancelGroup: adminCancelGroup, adminDeleteGroup: adminDeleteGroup };
   let out;
   try {
@@ -315,6 +315,26 @@ function pubReport(token, id, editKey, last5, when) {
       if (o && o.members) { o.members.forEach(function (m) { if (m.entryId === cid) m.report = rep; }); const oid = o.id; put_('orders', oid, o); }
     }
     return 'ok';
+  } finally { lock.releaseLock(); }
+}
+/** 用名字回報匯款（換手機、接龍登記、別人幫忙登記的人用） */
+function pubReportName(token, name, last5, when) {
+  token = safeTok_(token);
+  const nm = String(name || '').replace(/\s+/g, '').toLowerCase(); if (!nm) throw new Error('NO_NAME');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const g = findGroup_(token); if (g.status === 'cancel') throw new Error('CANCELLED');
+    const d5 = String(last5 || '').replace(/\D/g, '').slice(-5); if (d5.length !== 5) throw new Error('LAST5');
+    const hits = readAll_('entries').filter(function (e) { return e.groupId === g.id && String(e.name || '').replace(/\s+/g, '').toLowerCase() === nm; });
+    if (!hits.length) throw new Error('NAME_NOT_FOUND');
+    const rep = { last5: d5, when: String(when || '').trim().slice(0, 30), at: new Date().toISOString(), byName: true };
+    const ids = {};
+    hits.forEach(function (e) { if (!e.paid) { e.report = rep; ids[e.id] = 1; const eid = e.id; put_('entries', eid, e); } });
+    if (g.orderId) {
+      const o = readAll_('orders').filter(function (x) { return x.id === g.orderId; })[0];
+      if (o && o.members) { o.members.forEach(function (m) { if (ids[m.entryId]) m.report = rep; }); const oid = o.id; put_('orders', oid, o); }
+    }
+    return String(Object.keys(ids).length);
   } finally { lock.releaseLock(); }
 }
 /** 團主自己修改收款資訊 */
