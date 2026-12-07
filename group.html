@@ -70,6 +70,12 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent);padding:0
 .done .ln{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)}
 .done .tot{display:flex;justify-content:space-between;align-items:baseline;padding-top:10px}
 .done .tot b{font-family:var(--serif);font-size:26px;color:var(--accent)}
+.pay{margin-top:12px;background:#fff8e6;border:1.5px dashed var(--accent);border-radius:8px;padding:12px 14px}
+.pay .k{font-weight:900;color:var(--accent);font-size:15px}
+.pay pre{margin:6px 0 0;font:inherit;font-size:17px;font-weight:700;white-space:pre-wrap;word-break:break-all}
+.st{display:inline-block;width:max-content;white-space:nowrap;margin-top:4px;font-size:13px;font-weight:700;padding:2px 8px;border-radius:99px;border:1px solid currentColor}
+.st.wait{color:var(--accent)}.st.rep{color:#8a5a12}.st.ok{color:var(--ok)}
+.rep{margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .lead{background:#fff8e6;border:2px solid var(--mustard);border-radius:8px;padding:4px 14px 14px;margin-top:16px}
 </style>
 </head>
@@ -151,14 +157,14 @@ const GOODER_API="https://script.google.com/macros/s/AKfycbyH47yHfZCfoonsQLq2pUi
 const run=(fn,...a)=>fetch(GOODER_API,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({fn,args:a})})
   .then(r=>{if(!r.ok)throw new Error("NET");return r.json()}).then(o=>{if(!o.ok)throw new Error(o.err);return o.data});
 const MK="gooderMine_"+BOOT.token;
-let D=null,mine=[],form={id:null,editKey:"",name:"",q:{}},leadTab="link",confirmAct=null,busy=false,sent=null,adding=false;
+let D=null,mine=[],form={id:null,editKey:"",name:"",q:{}},leadTab="link",confirmAct=null,busy=false,sent=null,adding=false,repFor=null,payEdit=false;
 try{mine=JSON.parse(localStorage.getItem(MK)||"[]")}catch(_){}
 const saveMine=()=>{try{localStorage.setItem(MK,JSON.stringify(mine))}catch(_){}};
 function toast(t){const e=$("toast");e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,2000)}
 function errText(e){const m=String(e&&e.message||e);
   if(m.includes("CLOSED"))return"這團已經結單，如需更改請直接找團主。";if(m.includes("NO_GROUP"))return"找不到這個團購，請跟團主確認連結。";
   if(m.includes("NO_NAME"))return"請填你的名字。";if(m.includes("NO_QTY"))return"請至少選一顆。";if(m.includes("NO_PERM"))return"無法修改這筆訂單，請直接找團主。";
-  if(m.includes("EMPTY"))return"還沒有人登記，不能結單。";if(m.includes("CANCELLED"))return"這團已取消。";return"連線失敗，請再試一次。"}
+  if(m.includes("EMPTY"))return"還沒有人登記，不能結單。";if(m.includes("LAST5"))return"末五碼要填 5 位數字。";if(m.includes("NO_PERM"))return"這支手機無法回報這筆，請直接找團主。";if(m.includes("CANCELLED"))return"這團已取消。";return"連線失敗，請再試一次。"}
 async function copy(t){try{await navigator.clipboard.writeText(t);toast("已複製")}catch(_){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("已複製")}catch(__){toast("請長按選取後複製")}a.remove()}}
 const totalQ=()=>{const t={};let n=0;for(const e of D.entries)for(const[k,v]of Object.entries(e.q||{})){t[k]=(t[k]||0)+v;n+=v}return{t,n}};
 const isGroupPrice=n=>!!D.direct||n>=D.groupMin;
@@ -169,8 +175,13 @@ const itemsTxt=q=>D.products.filter(p=>(q||{})[p.id]>0).map(p=>sc(p)+(q[p.id])).
 const buyerUrl=()=>location.origin+location.pathname+"?g="+BOOT.token;
 const lineMsg=()=>`點連結下訂單：\n${buyerUrl()}`;
 const chainTpl=()=>`接龍格式（複製後改成自己的名字和數量）：\n名字 ${D.products.map(p=>sc(p)+"0").join(" ")}\n（${D.products.map(p=>`${sc(p)}＝${p.name}`).join("、")}）`;
-function dunMsg(){const{n}=totalQ(),un=D.entries.filter(e=>!e.paid);
-  return `【${D.group.title}】付款提醒\n還有 ${un.length} 位尚未付款：\n`+un.map(e=>`・${e.name}　${qn(e.q)} 顆 ${nt(amt(e.q,n))}`).join("\n")+`\n——\n未收合計 ${nt(un.reduce((a,e)=>a+amt(e.q,n),0))}${isGroupPrice(n)?"":`\n（目前以零售價計算，全團滿 ${D.groupMin} 顆會改用團購價）`}\n已經付款的請忽略，謝謝！`}
+const hasRep=e=>!!(e.report||e.reported),payOK=()=>D&&D.group&&("payInfo" in D.group);
+function payBox(amtTxt){const p=(D.group.payInfo||"").trim();
+  return `<div class="pay"><div class="k">付款方式${amtTxt?`・應付 ${amtTxt}`:""}</div>${p?`<pre>${esc(p)}</pre><div style="height:8px"></div><button class="btn sm" type="button" data-act="copyPay">複製收款資訊</button>`:`<div style="margin-top:4px">請向團主 ${esc(D.group.leader)} 確認付款方式。</div>`}
+  <div class="muted" style="margin-top:8px">匯款後，請到下方「我的訂單」按「我已匯款」，填帳號末五碼，團主就知道是你。</div></div>`}
+function stTag(e){return e.paid?`<span class="st ok">已確認收款 ✓</span>`:hasRep(e)?`<span class="st rep">已回報匯款，等待團主確認</span>`:`<span class="st wait">待付款</span>`}
+function dunMsg(){const{n}=totalQ(),un=D.entries.filter(e=>!e.paid&&!hasRep(e));
+  return `【${D.group.title}】付款提醒\n還有 ${un.length} 位尚未付款：\n`+un.map(e=>`・${e.name}　${qn(e.q)} 顆 ${nt(amt(e.q,n))}`).join("\n")+`\n——\n未收合計 ${nt(un.reduce((a,e)=>a+amt(e.q,n),0))}${isGroupPrice(n)?"":`\n（目前以零售價計算，全團滿 ${D.groupMin} 顆會改用團購價）`}${(D.group.payInfo||"").trim()?`\n\n收款資訊：\n${D.group.payInfo.trim()}`:""}\n\n匯款後請打開訂購連結，在「我的訂單」按「我已匯款」填末五碼。\n已經付款的請忽略，謝謝！`}
 function statement(){const{t,n}=totalQ();
   return `【${D.group.title}】對帳單（共 ${n} 顆，${isGroupPrice(n)?"團購價":"零售價"}）\n`+D.entries.map((e,i)=>`${i+1}. ${e.name}：${itemsTxt(e.q)}　${qn(e.q)} 顆 ${nt(amt(e.q,n))}${e.paid?"（已付）":""}`).join("\n")+
   `\n——\n${D.products.filter(p=>t[p.id]).map(p=>`${p.name} ${t[p.id]}`).join("、")}\n合計 ${nt(D.entries.reduce((a,e)=>a+amt(e.q,n),0))}`}
@@ -193,7 +204,7 @@ function render(){
       ${D.products.filter(p=>(sentE.q||{})[p.id]>0).map(p=>`<div class="ln"><span>${esc(p.name)} × ${sentE.q[p.id]}</span><span>${nt(sentE.q[p.id]*unit(p,n))}</span></div>`).join("")}
       <div class="tot"><span>共 ${qn(sentE.q)} 顆・${isGroupPrice(n)?"團購價":"目前零售價"}</span><b>${nt(sa)}</b></div>
       ${isGroupPrice(n)?"":`<div class="muted" style="margin-top:6px">全團滿 ${D.groupMin} 顆後會自動改用團購價，金額以團主結單時為準。</div>`}
-      <div class="muted" style="margin-top:6px">可以截圖這個畫面傳給團主，方便對帳。付款方式請看團主的說明。</div>
+      ${payOK()?payBox(nt(sa)):`<div class="muted" style="margin-top:6px">付款方式請看團主的說明。</div>`}
       <div style="height:12px"></div>${open?`<div class="row"><button class="btn" style="flex:1" type="button" data-act="edit" data-id="${sentE.id}">修改這筆</button><button class="btn" style="flex:1" type="button" data-act="another">再幫一位登記</button></div><div style="height:8px"></div>`:""}
       <button class="btn primary block" type="button" data-act="sentok">好，知道了</button></div>`;
   }
@@ -205,7 +216,10 @@ function render(){
      ${!isGroupPrice(projected)&&fn?`<div class="muted" style="margin-top:6px">${esc(D.shipNote)}全團滿 ${D.groupMin} 顆後，會自動改用團購價，金額以團主結單時為準。</div>`:""}
      <div style="height:10px"></div><div class="row"><button class="btn accent" style="flex:1" type="button" data-act="submit" ${busy?"disabled":""}>${f.id?"儲存修改":"送出訂單"}</button>${f.id||(adding&&myEntries.length)?`<button class="btn ghost" type="button" data-act="cancelEdit">取消</button>`:""}</div>`;
   }
-  if(myEntries.length){h+=`<h2>我的訂單</h2><p class="muted" style="margin:-4px 0 10px">${open?(showForm||sentE?"":"這支手機已經登記過了。要改數量請按「修改」，不用重新填一張。")+"結單前都可以修改或取消。":"已結單，不能再修改。"}如果無法更改（例如換了手機），請直接找團主。</p>`+myEntries.map(e=>`<div class="mine"><div><b>${esc(e.name)}</b><div class="muted">${esc(itemsTxt(e.q))}・${qn(e.q)} 顆・${nt(amt(e.q,n))}</div></div>
+  if(myEntries.length){h+=`<h2>我的訂單</h2><p class="muted" style="margin:-4px 0 10px">${open?(showForm||sentE?"":"這支手機已經登記過了。要改數量請按「修改」，不用重新填一張。")+"結單前都可以修改或取消。":"已結單，不能再修改。"}如果無法更改（例如換了手機），請直接找團主。</p>`+(payOK()&&myEntries.some(e=>!e.paid)&&!sentE?payBox(""):"")+myEntries.map(e=>`<div class="mine" style="flex-wrap:wrap;gap:8px"><div style="flex:1 1 100%"><b>${esc(e.name)}</b><div class="muted">${esc(itemsTxt(e.q))}・${qn(e.q)} 顆・${nt(amt(e.q,n))}</div>${payOK()?stTag(e):""}</div>
+    ${payOK()&&!e.paid&&repFor!==e.id?`<button class="btn sm ${hasRep(e)?"ghost":"accent"}" type="button" data-act="rep" data-id="${e.id}">${hasRep(e)?"重新回報":"我已匯款"}</button>`:""}
+    ${repFor===e.id?`<div style="flex-basis:100%"><div class="rep"><label>帳號末五碼<input id="r5" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="12345"></label><label>匯款時間（選填）<input id="rt" autocomplete="off" placeholder="例：12/8 晚上"></label></div>
+      <div style="height:8px"></div><div class="row"><button class="btn primary" style="flex:1" type="button" data-act="repsend" data-id="${e.id}">送出回報</button><button class="btn ghost" type="button" data-act="repno">取消</button></div></div>`:""}
     ${open?`<div class="row"><button class="btn sm" type="button" data-act="edit" data-id="${e.id}">修改</button>${confirmAct==="del:"+e.id?`<button class="btn sm accent" type="button" data-act="delyes" data-id="${e.id}">確定刪除</button>`:`<button class="btn sm ghost" type="button" data-act="del" data-id="${e.id}">刪除</button>`}</div>`:""}</div>`).join("");
     if(open&&!showForm&&!sentE)h+=`<button class="btn block ghost" type="button" data-act="another">再幫一位家人／朋友登記</button>`}
   if(!D.isLeader)h+=`<p class="muted" style="margin-top:16px;text-align:center">目前 ${D.entries.length} 人登記・共 ${n} 顆</p>`;
@@ -219,12 +233,17 @@ function leaderHTML(t,n){
     ${leadTab==="link"?`<p class="muted" style="margin:0 0 8px">複製連結貼到群組，前後想說什麼自己寫就好。大家點開就能選口味下單，不用登入，也看不到別人的名字。</p><textarea class="copy" readonly style="min-height:90px">${esc(lineMsg())}</textarea><div style="height:8px"></div><button class="btn primary block" type="button" data-act="copyMsg">複製連結</button>`
     :`<p class="muted" style="margin:0 0 8px">把接龍格式放進你的團購文裡。大家接完後，整段複製貼到下面的框，按「帶入名單」就統計好了。</p><textarea class="copy" readonly style="min-height:90px">${esc(chainTpl())}</textarea><div style="height:8px"></div><button class="btn primary block" type="button" data-act="copyChain">複製接龍格式</button>
       <div style="height:12px"></div><label>貼上接龍結果<textarea id="chainIn" rows="6" placeholder="把 LINE 群組裡的接龍整段貼在這裡"></textarea></label><div style="height:8px"></div><button class="btn accent block" type="button" data-act="import">帶入名單</button><div id="impMsg" class="muted" style="margin-top:6px;white-space:pre-line"></div>`}`}
+  const pi=(D.group.payInfo||"").trim();
+  if(payOK())h+=`<h2>收款資訊</h2>`+(payEdit?`<label>客人會在填單頁看到這段（銀行、帳號、戶名）<textarea id="payIn" rows="3" placeholder="例：國泰世華 013\n帳號 1234-5678-9012\n戶名 王小姍">${esc(pi)}</textarea></label><div style="height:8px"></div><div class="row"><button class="btn primary" style="flex:1" type="button" data-act="paysave">儲存</button><button class="btn ghost" type="button" data-act="payno">取消</button></div>`
+    :`<div class="pay" style="margin-top:0">${pi?`<pre style="margin:0">${esc(pi)}</pre>`:`<div class="muted">還沒填。填了之後，客人下單後就看得到要匯給誰。</div>`}<div style="height:8px"></div><button class="btn sm" type="button" data-act="payedit">${pi?"修改":"填寫收款資訊"}</button></div>`);
+  const repN=D.entries.filter(e=>!e.paid&&hasRep(e)).length;
+  if(repN)h+=`<div class="notice" style="margin-top:12px;color:#8a5a12;font-weight:700">有 ${repN} 位回報已匯款，請對帳後在下表勾「已付」。</div>`;
   h+=`<h2>收單統計（${D.entries.length} 人・${n} 顆）</h2>`+(D.entries.length?`<div class="tbl"><table><thead><tr><th>名字</th>${D.products.map(p=>`<th>${esc(sc(p))}</th>`).join("")}<th>顆</th><th>金額</th><th>已付</th>${open?"<th></th>":""}</tr></thead>
-   <tbody>${D.entries.map(e=>`<tr class="${e.paid?"paid":""}"><td>${esc(e.name)}</td>${D.products.map(p=>`<td>${(e.q||{})[p.id]||"·"}</td>`).join("")}<td>${qn(e.q)}</td><td>${nt(amt(e.q,n))}</td>
+   <tbody>${D.entries.map(e=>`<tr class="${e.paid?"paid":""}"><td>${esc(e.name)}${!e.paid&&e.report?`<div style="font-size:12px;color:#8a5a12;font-weight:700;white-space:nowrap">已回報 末五碼 ${esc(e.report.last5)}${e.report.when?"・"+esc(e.report.when):""}</div>`:""}</td>${D.products.map(p=>`<td>${(e.q||{})[p.id]||"·"}</td>`).join("")}<td>${qn(e.q)}</td><td>${nt(amt(e.q,n))}</td>
     <td><input type="checkbox" data-paid="${e.id}" ${e.paid?"checked":""} aria-label="${esc(e.name)} 已付款"></td>${open?`<td>${confirmAct==="ldel:"+e.id?`<button class="btn sm accent" type="button" data-act="ldelyes" data-id="${e.id}">刪</button>`:`<button class="btn sm ghost" type="button" data-act="ldel" data-id="${e.id}" aria-label="刪除 ${esc(e.name)}">✕</button>`}</td>`:""}</tr>`).join("")}</tbody>
    <tfoot><tr><td>合計</td>${D.products.map(p=>`<td>${t[p.id]||0}</td>`).join("")}<td>${n}</td><td>${nt(all)}</td><td colspan="${open?2:1}"></td></tr></tfoot></table></div>
    <div class="sum"><span>已收 ${nt(paidAmt)}</span><span>未收 <b>${nt(all-paidAmt)}</b></span></div>
-   <div style="height:8px"></div>${D.entries.some(e=>!e.paid)?`<button class="btn accent block" type="button" data-act="copyDun">複製催款訊息（還有 ${D.entries.filter(e=>!e.paid).length} 位未付）</button><div style="height:8px"></div>`:`<div class="notice" style="margin:0 0 8px;color:var(--ok);font-weight:700">全部都付款了 ✓</div>`}
+   <div style="height:8px"></div>${D.entries.some(e=>!e.paid&&!hasRep(e))?`<button class="btn accent block" type="button" data-act="copyDun">複製催款訊息（還有 ${D.entries.filter(e=>!e.paid&&!hasRep(e)).length} 位未付）</button><div style="height:8px"></div>`:(D.entries.some(e=>!e.paid)?`<div class="notice" style="margin:0 0 8px;color:#8a5a12;font-weight:700">大家都回報了，剩下對帳勾選 ✓</div>`:`<div class="notice" style="margin:0 0 8px;color:var(--ok);font-weight:700">全部都付款了 ✓</div>`)}
    <button class="btn block" type="button" data-act="copyStmt">複製對帳單（收錢、對數量用）</button>`:`<p class="muted">還沒有人登記。</p>`);
   if(open)h+=`<div style="height:14px"></div>${confirmAct==="close"?`<div class="notice"><b>確定結單？</b>${D.direct&&D.shipMin&&n<D.shipMin?`<b style="color:var(--accent)">目前只有 ${n} 顆，還沒滿 ${D.shipMin} 顆出貨門檻。</b>`:""}結單後大家就不能再填或修改，訂單會送到店家。<div style="height:8px"></div><div class="row"><button class="btn accent" style="flex:1" type="button" data-act="closeyes">確定結單</button><button class="btn ghost" type="button" data-act="closeno">再等等</button></div></div>`
     :`<button class="btn accent block" type="button" data-act="close" ${D.entries.length?"":"disabled"}>結單，送出給店家</button>`}`;
@@ -252,6 +271,14 @@ document.addEventListener("click",async ev=>{
     if(a==="copyChain")return copy(chainTpl());
     if(a==="copyStmt")return copy(statement());
     if(a==="copyDun")return copy(dunMsg());
+    if(a==="copyPay")return copy((D.group.payInfo||"").trim());
+    if(a==="rep"){repFor=id;render();$("r5")?.focus();return}
+    if(a==="repno"){repFor=null;render();return}
+    if(a==="repsend"){const d5=($("r5").value||"").replace(/\D/g,"");if(d5.length!==5){toast("請填 5 位數字");$("r5").focus();return}
+      const m=mine.find(x=>x.id===id);b.disabled=true;await run("pubReport",BOOT.token,id,m?.editKey||"",d5,$("rt").value||"");repFor=null;toast("已回報，團主確認後會顯示「已確認收款」");await load();return}
+    if(a==="payedit"){payEdit=true;render();$("payIn")?.focus();return}
+    if(a==="payno"){payEdit=false;render();return}
+    if(a==="paysave"){b.disabled=true;await run("pubSetPay",BOOT.token,BOOT.key,$("payIn").value);payEdit=false;toast("收款資訊已儲存");await load();return}
     if(a==="import"){const r=parseLineOrders($("chainIn").value,D.products);
       if(!r.members.length){$("impMsg").textContent="看不出口味和數量，請確認貼的是接龍內容。";return}
       const k=await run("pubImport",BOOT.token,BOOT.key,JSON.stringify(r.members.map(m=>({name:m.name,q:m.q}))));
@@ -265,7 +292,7 @@ document.addEventListener("input",ev=>{if(ev.target.id==="fname")form.name=ev.ta
 document.addEventListener("change",async ev=>{const c=ev.target.closest("[data-paid]");if(!c)return;
   try{await run("pubPaid",BOOT.token,BOOT.key,c.dataset.paid,c.checked);const e=D.entries.find(x=>x.id===c.dataset.paid);if(e)e.paid=c.checked;render()}catch(e){c.checked=!c.checked;toast(errText(e))}});
 load();
-setInterval(()=>{if(!document.hidden&&!busy&&!form.id&&!qn(form.q)&&!document.activeElement?.matches?.("textarea,input"))load()},20000);
+setInterval(()=>{if(!document.hidden&&!busy&&!repFor&&!payEdit&&!form.id&&!qn(form.q)&&!document.activeElement?.matches?.("textarea,input"))load()},20000);
 </script>
 </body>
 </html>
